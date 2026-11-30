@@ -314,7 +314,7 @@ local Module = {} do
 			["rbxassetid://95749033139458"] = "Dragon East"
 		}
 
-       CACHE_NPC_LIST = require(game.ReplicatedStorage.GuideModule).Data.NPCList
+CACHE_NPC_LIST = require(game.ReplicatedStorage.GuideModule).Data.NPCList
 function getQuestPosition(Name)
     for _, v in next, CACHE_NPC_LIST do
         if typeof(v) == "table" then
@@ -1452,96 +1452,193 @@ end
 	end)()
 
 
-  local function safeGetItems()
-    local ok, result = pcall(function()
-        return ItemReplicationService:GetItems()
-    end)
-    if ok and result then
-        return result
-    end
-    return {}
-end
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ItemReplicationService = require(ReplicatedStorage:WaitForChild("ItemReplicationService"))
+local ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig"))
+local ItemId = require(ReplicatedStorage:WaitForChild("Economy"):WaitForChild("ItemId"))
 
-local function getInventory()
-    local Items = {}
-    for _, v in ipairs(safeGetItems()) do
-        local itemId = v.ItemId
-        local dataResult = itemId and ItemId.getDataFromId(itemId)
-        if dataResult and dataResult:isOk() then
-            local ItemData = dataResult:unwrap()
-            local key = ItemData.StorageKey
-            local entry = Items[key]
-            if not entry then
-                entry = { Name = key, Type = ItemData.Type, ItemId = itemId, Count = 0 }
-                Items[key] = entry
-            end
-            entry.NetworkedUID = v.NetworkedUID or entry.NetworkedUID
-            if v.Key == "Quantity" then
-                entry.Count = tonumber(v.Value) or 0
-            elseif v.Key == "IsOwned" then
-                entry.Owned = v.Value == true
-            elseif v.Key == "Mastery" then
-                entry.Mastery = tonumber(v.Value)
-            end
-        end
-    end
-    return Items
-end
+local KEYS
+pcall(function()
+	KEYS = require(ReplicatedStorage.ItemReplicationService.KEYS)
+end)
+KEYS = KEYS or ItemReplicationService.KEYS
 
- Module.Inventory = (function()
-		local Inventory = {
-			Unlocked = setmetatable({}, { __index = function() return false end }),
-			Mastery = setmetatable({}, { __index = function() return 0 end }),
-			Count = setmetatable({}, { __index = function() return 0 end }),
-			MasteryRequirements = {},
-			Items = {},
-		}
-		
-		function Inventory:UpdateItem(item)
-    if type(item) ~= "table" or not item.Name then
-        return
-    end
-    if item.Type == "Wear" then
-        item.Type = "Accessory"
-    end
-    local name = item.Name
-    local count = item.Count
-    local mastery = tonumber(item.Mastery)
-    self.Items[name] = item
-    self.Unlocked[name] = true
-    if count ~= nil then
-        self.Count[name] = count
-    end
-    if mastery ~= nil then
-        self.Mastery[name] = mastery
-    end
-    if item.MasteryRequirements ~= nil then
-        self.MasteryRequirements[name] = item.MasteryRequirements
-    end
-end
+local TypeMap = {
+	Moveset = "Melee",
+	PhysicalMoveset = "Blox Fruit",
+	Material = "Material",
+	Accessory = "Accessory",
+	Wear = "Accessory",
+}
 
-      function Inventory:Refresh() for _, item in pairs(getInventory()) do self:UpdateItem(item) end end
-      Inventory:Refresh()
-      spawn(function()
-        while task.wait() do
-            pcall(function()
-                 Inventory:Refresh() 
-            end)
-        end
-    end)
-		
-		local function OnClientEvent(Method, ...)
-			if Method == "Notify" then
-				Module.Signals.Notify:Fire(...)
+local function GetInventoryItems()
+	local result = {}
+	local okItems, items = pcall(function()
+		return ItemReplicationService:GetItems(KEYS.QUANTITY)
+	end)
+	if not okItems or type(items) ~= "table" then
+		return result
+	end
+	for _, entry in pairs(items) do
+		if type(entry) ~= "table" then
+			continue
+		end
+		local qty = tonumber(entry.Value) or 0
+		if qty <= 0 then
+			continue
+		end
+		local itemId = entry.ItemId
+		if itemId == nil then
+			continue
+		end
+		local idType = "Other"
+		local okMatch, matched = pcall(function()
+			local m = ItemConfig.match(itemId)
+			if m and m.isOk and m:isOk() then
+				return m:unwrap()
+			end
+			if m and m.unwrap then
+				return m:unwrap()
+			end
+			return m
+		end)
+		if okMatch and type(matched) == "table" then
+			local index = matched.Index or matched.Data or matched
+			if type(index) == "table" then
+				idType = index.IdType or index.Type or idType
 			end
 		end
-		
-		task.spawn(function()
-			table.insert(Connections, CommE.OnClientEvent:Connect(OnClientEvent)) 
+		local mapped = TypeMap[idType]
+		if not mapped then
+			continue
+		end
+		local storageKey = nil
+		pcall(function()
+			local data = ItemId.getDataFromId(itemId)
+			if data and data.isOk and data:isOk() then
+				storageKey = data:unwrap().StorageKey
+			elseif data and data.unwrap then
+				storageKey = data:unwrap().StorageKey
+			end
 		end)
-		
-		return Inventory
-	end)()
+		local name
+		if mapped == "Blox Fruit" then
+			name = storageKey
+			if type(name) ~= "string" or name == "" then
+				continue
+			end
+		else
+			local displayName = nil
+			if okMatch and type(matched) == "table" and matched.Display then
+				displayName = matched.Display.Name
+			end
+			name = displayName or storageKey or ("ItemId_" .. tostring(itemId))
+		end
+		if type(name) ~= "string" or name == "" then
+			continue
+		end
+		local mastery = 0
+		pcall(function()
+			mastery = tonumber(ItemReplicationService:ReadItem(KEYS.MASTERY, itemId, entry.NetworkedUID)) or 0
+		end)
+		table.insert(result, {
+			Name = name,
+			Type = mapped,
+			Count = qty,
+			Mastery = mastery,
+			ItemId = itemId,
+			UID = entry.NetworkedUID,
+		})
+	end
+	return result
+end
+
+Module.Inventory = (function()
+	local function falseIndex()
+		return false
+	end
+	local function zeroIndex()
+		return 0
+	end
+	local Inventory = {
+		Unlocked = setmetatable({}, { __index = falseIndex }),
+		Mastery = setmetatable({}, { __index = zeroIndex }),
+		Count = setmetatable({}, { __index = zeroIndex }),
+		MasteryRequirements = {},
+		Items = {},
+	}
+	local function clearMaps()
+		table.clear(Inventory.Items)
+		table.clear(Inventory.MasteryRequirements)
+		for k in pairs(Inventory.Unlocked) do
+			rawset(Inventory.Unlocked, k, nil)
+		end
+		for k in pairs(Inventory.Count) do
+			rawset(Inventory.Count, k, nil)
+		end
+		for k in pairs(Inventory.Mastery) do
+			rawset(Inventory.Mastery, k, nil)
+		end
+	end
+	function Inventory:UpdateItem(item)
+		if type(item) ~= "table" or type(item.Name) ~= "string" or item.Name == "" then
+			return
+		end
+		local count = tonumber(item.Count) or 0
+		if count <= 0 then
+			return
+		end
+		local name = item.Name
+		local typ = item.Type
+		if typ == "Wear" then
+			typ = "Accessory"
+		end
+		self.Items[name] = {
+			Name = name,
+			Type = typ,
+			Count = count,
+			Mastery = tonumber(item.Mastery) or 0,
+			ItemId = item.ItemId,
+			UID = item.UID,
+		}
+		rawset(self.Unlocked, name, true)
+		rawset(self.Count, name, count)
+		rawset(self.Mastery, name, tonumber(item.Mastery) or 0)
+	end
+	function Inventory:Rebuild()
+		clearMaps()
+		for _, item in ipairs(GetInventoryItems()) do
+			self:UpdateItem(item)
+		end
+	end
+	function Inventory:Add()
+		self:Rebuild()
+	end
+	function Inventory:Refresh()
+		self:Rebuild()
+	end
+	function Inventory:Has(name)
+		return rawget(self.Unlocked, name) == true and (rawget(self.Count, name) or 0) > 0
+	end
+	function Inventory:GetCount(name)
+		return rawget(self.Count, name) or 0
+	end
+	Inventory:Rebuild()
+	task.spawn(function()
+		while task.wait(1) do
+			pcall(function()
+				Inventory:Refresh()
+			end)
+		end
+	end)
+	local function OnClientEvent(Method, ...)
+        if Method == "Notify" then
+            Module.Signals.Notify:Fire(...)
+        end
+    end
+    task.spawn(function()table.insert(Connections,CommE.OnClientEvent:Connect(OnClientEvent))end)
+	return Inventory
+end)()  
 
    Module.FastAttack = (function()
 		local FastAttack = {
@@ -1559,7 +1656,7 @@ end
 					MaxOverheat = 3,
 					Cooldown = 0,
 					TotalOverheat = 0,
-					Distance = 300,
+					Distance = 250,
 					Shooting = false
 				}
 			},
@@ -1906,17 +2003,9 @@ function FastAttack:HandleOverheat(Equipped, Data)
 				break
 			end
 		end
-      for _, v in pairs(workspace.SeaBeasts:GetChildren()) do
-			if v:IsA("Model") and not string.find(v.Name,"SeaBeast") then
-				levi = v
-				break
-			end
-		end
 	end
 	if seaBeast then
 		self:UpdateBladeHits(500, false, true)
-    elseif levi then
-     self:UpdateBladeHits(2000, false, true)
 	else
 		self:UpdateBladeHits(Data.Distance, false, true)
 	end
@@ -2201,30 +2290,42 @@ end
 	 	end
 	end)
 ]]	
-  task.spawn(function()
-		local SpawnLocations = Module.SpawnLocations
-		local EnemyLocations = Module.EnemyLocations
-		
-		local function NewIslandAdded(Island)
-			if Island.Name:find("Island") then
-				Cached.RaidIsland = nil
-			end
-		end
-		
-		local function NewSpawn(Part)
-	if not Part or not Part:IsA("BasePart") then return end
-	local EnemyName = GetEnemyName(Part.Name)
-	if not EnemyName or EnemyName == "" then return end
-	local EnemySpawn = Part.CFrame + Vector3.new(0, 25, 0)
-	SpawnLocations[EnemyName] = Part
-	EnemyLocations[EnemyName] = { EnemySpawn }
-end
-		
-		for _, Spawn in EnemySpawns:GetChildren() do NewSpawn(Spawn) end
-        table.insert(Connections, EnemySpawns.ChildAdded:Connect(NewSpawn))
-		table.insert(Connections, Locations.ChildAdded:Connect(NewIslandAdded))
-	end)
-end
+    task.spawn(function()
+        local SpawnLocations = Module.SpawnLocations
+        local EnemyLocations = Module.EnemyLocations
+        local SpawnCache = {}
+        local function NewIslandAdded(Island)
+            if Island.Name:find("Island") then
+                Cached.RaidIsland = nil
+            end
+        end
+        local function UpdateEnemy(EnemyName)
+            local Positions = {}
+            local LastSpawn
+            for Part, Name in pairs(SpawnCache) do
+                if Part.Parent and Name == EnemyName then
+                    table.insert(Positions, Part.CFrame + Vector3.new(0, 25, 0))
+                    LastSpawn = Part
+                else
+                    SpawnCache[Part] = nil
+                end
+            end
+            if #Positions > 0 then
+                SpawnLocations[EnemyName] = LastSpawn
+                EnemyLocations[EnemyName] = Positions
+            else
+                SpawnLocations[EnemyName] = nil
+                EnemyLocations[EnemyName] = nil
+            end
+        end
+        local function NewSpawn(Part) if not Part or not Part:IsA("BasePart") then return end local EnemyName = GetEnemyName(Part.Name) if not EnemyName or EnemyName == "" then return end SpawnCache[Part] = EnemyName UpdateEnemy(EnemyName) end
+            local function RemoveSpawn(Part) local EnemyName = SpawnCache[Part] if not EnemyName then return end SpawnCache[Part] = nil UpdateEnemy(EnemyName) end
+            for _, Spawn in ipairs(EnemySpawns:GetChildren()) do NewSpawn(Spawn) end
+            table.insert(Connections, EnemySpawns.ChildAdded:Connect(NewSpawn))
+            table.insert(Connections, EnemySpawns.ChildRemoved:Connect(RemoveSpawn))
+            table.insert(Connections, Locations.ChildAdded:Connect(NewIslandAdded))
+       end)
+    end
 
 function EnableBuso()
 	local Character = Player.Character
