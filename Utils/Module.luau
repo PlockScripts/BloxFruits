@@ -766,41 +766,48 @@ end
 		end
 		
 		Module.RunFunctions.FarmQueue = function(Options)
-		    local function GetQueue()
-       		 for i = #ActivationOrder, 1, -1 do
-      		      local Option = index[ActivationOrder[i]]
+ 		   local function GetQueue()
+ 		       for i = #_ENV.ActivationOrder, 1, -1 do
+   		         local Option = Options and Options[1] and nil
 
-    		        if Option and Option.Enabled() then
-         		       Settings.RunningOption = Option.Name:gsub("%s+", "")
-         		       local Method = Option.Function()
+   		         for _, Data in ipairs(Options) do
+   		             if Data.Name == _ENV.ActivationOrder[i] then
+    		                Option = Data
+         		           break
+        		        end
+         		   end
 
-     		           if Method then
-     		               if type(Method) == "string" then
-         		               Settings.RunningMethod = Method
-        		            end
+     		       if Option and Option.Enabled() then
+       		         Settings.RunningOption = Option.Name:gsub("%s+", "")
+       		         local Method = Option.Function()
+
+          		      if Method then
+       		             if type(Method) == "string" then
+          		              Settings.RunningMethod = Method
+         		           end
        		             return Method
      		           end
-   		         end
-		        end
+    		        end
+  		      end
 
   		      Settings.RunningOption, Settings.RunningMethod = nil, nil
-		    end
+ 		   end
 
-   		 spawn(function()
-      		  while task.wait(Settings.SmoothMode and 0.25 or 0) do
-   		         local Success, ErrorMessage = pcall(function()
-      		          if _ENV.teleporting then
+		    spawn(function()
+ 		       while task.wait(Settings.SmoothMode and 0.25 or 0) do
+    		        local Success, ErrorMessage = pcall(function()
+     		           if _ENV.teleporting then
           		          _ENV.OnFarm = true
-      		          else
-   		                 _ENV.OnFarm = GetQueue() and true or false
- 		               end
-      		      end)
+       		         else
+          		          _ENV.OnFarm = GetQueue() and true or false
+  		              end
+     		       end)
 
-       		     if not Success then
-  		              Module.Signals.Error:Fire(ErrorMessage)
-   		         end
-    		    end
-   		 end)
+		            if not Success then
+		                Module.Signals.Error:Fire(ErrorMessage)
+  		          end
+   		     end
+		    end)
 		end
           	end
 	
