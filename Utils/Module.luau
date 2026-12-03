@@ -768,7 +768,7 @@ end
 		Module.RunFunctions.FarmQueue = function(Options)
  		   local function GetQueue()
  		       for i = #_ENV.ActivationOrder, 1, -1 do
-   		         local Option = Options and Options[1] and nil
+   		         local Option = nil
 
    		         for _, Data in ipairs(Options) do
    		             if Data.Name == _ENV.ActivationOrder[i] then
