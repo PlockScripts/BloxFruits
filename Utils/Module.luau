@@ -766,41 +766,46 @@ end
 		end
 		
 		Module.RunFunctions.FarmQueue = function(Options)
-		    local function GetQueue()
-        		for _, Option in Options do
-            		Settings.RunningOption = Enabled.Name
-      		      local Method = Option.Function()
+    local function GetQueue()
+        for _, Option in ipairs(Options) do
+            Settings.RunningOption = Option.Name
 
-    		        if Method then
-         		       if type(Method) == "string" then
-             		       Settings.RunningMethod = Method
-                		end
-   		             return Method
-      		      end
-		        end
+            local Success, Method = pcall(Option.Function)
 
- 		       Settings.RunningOption, Settings.RunningMethod = nil, nil
-		    end
+            if not Success then
+                Module.Signals.Error:Fire("[ " .. tostring(Option.Name) .. " ] " .. tostring(Method))
+            elseif Method then
+                if type(Method) == "string" then
+                    Settings.RunningMethod = Method
+                end
 
-		    spawn(function()
-  		      while task.wait(Settings.SmoothMode and 0.25 or 0) do
- 		           local Success, ErrorMessage = pcall(function()
-          		      if _ENV.teleporting then
-        		            _ENV.OnFarm = true
-     		           else
-		                    _ENV.OnFarm = GetQueue() and true or false
-       		         end
-  		          end)
+                return true
+            end
+        end
 
-     		       if not Success then
- 		               Settings.RunningOption = "FarmQueue"
- 		               Settings.RunningMethod = tostring(ErrorMessage)
-         		       Module.Signals.Error:Fire("[ FarmQueue ] " .. tostring(ErrorMessage))
-                		_ENV.OnFarm = false
-  		          end
-   		     end
- 		   end)
-		end
+        Settings.RunningOption, Settings.RunningMethod = nil, nil
+        return false
+    end
+
+    task.spawn(function()
+        while task.wait(Settings.SmoothMode and 0.25 or 0) do
+            local Success, ErrorMessage = pcall(function()
+                if _ENV.teleporting then
+                    _ENV.OnFarm = true
+                else
+                    _ENV.OnFarm = GetQueue()
+                end
+            end)
+
+            if not Success then
+                Settings.RunningOption = "FarmQueue"
+                Settings.RunningMethod = tostring(ErrorMessage)
+                Module.Signals.Error:Fire("[ FarmQueue ] " .. tostring(ErrorMessage))
+                _ENV.OnFarm = false
+            end
+        end
+    end)
+end
           	end
 	
 	function Module.FireRemote(...)
