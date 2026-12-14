@@ -768,7 +768,7 @@ end
 		Module.RunFunctions.FarmQueue = function(Options)
 		    local function GetQueue()
 		        for _, Option in Options do
-     		       if Option.Enabled() then
+     		       if Enabled[Option.Name] then
           		      Settings.RunningOption = Option.Name:gsub("%s+", "")
            		     local Method = Option.Function()
       		          if Method then
