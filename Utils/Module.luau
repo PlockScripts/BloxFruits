@@ -767,39 +767,39 @@ end
 		
 		Module.RunFunctions.FarmQueue = function(Options)
 		    local function GetQueue()
-		        for _, Option in Options do
-     		       if Enabled[Option.Name] then
-          		      Settings.RunningOption = Option.Name:gsub("%s+", "")
-           		     local Method = Option.Function()
-      		          if Method then
-     		               if type(Method) == "string" then
-            		            Settings.RunningMethod = Method
-         		           end
-      		              return true
-    		            end
-    		        end
+        		for _, Option in Options do
+            		Settings.RunningOption = Enabled.Name
+      		      local Method = Option.Function()
+
+    		        if Method then
+         		       if type(Method) == "string" then
+             		       Settings.RunningMethod = Method
+                		end
+   		             return Method
+      		      end
 		        end
 
-   		     Settings.RunningOption = nil
-   		     Settings.RunningMethod = nil
-   		     return false
+ 		       Settings.RunningOption, Settings.RunningMethod = nil, nil
 		    end
 
-		    task.spawn(function()
-    		    while task.wait(Settings.SmoothMode and 0.25 or 0) do
-     		       local Success, ErrorMessage = pcall(function()
-    		            if _ENV.teleporting then
-     		               _ENV.OnFarm = true
+		    spawn(function()
+  		      while task.wait(Settings.SmoothMode and 0.25 or 0) do
+ 		           local Success, ErrorMessage = pcall(function()
+          		      if _ENV.teleporting then
+        		            _ENV.OnFarm = true
      		           else
-  		                  _ENV.OnFarm = GetQueue()
-        		        end
-     		       end)
+		                    _ENV.OnFarm = GetQueue() and true or false
+       		         end
+  		          end)
 
      		       if not Success then
-     		           Module.Signals.Error:Fire(ErrorMessage)
+ 		               Settings.RunningOption = "FarmQueue"
+ 		               Settings.RunningMethod = tostring(ErrorMessage)
+         		       Module.Signals.Error:Fire("[ FarmQueue ] " .. tostring(ErrorMessage))
+                		_ENV.OnFarm = false
   		          end
-     		   end
-		    end)
+   		     end
+ 		   end)
 		end
           	end
 	
