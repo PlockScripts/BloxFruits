@@ -661,7 +661,8 @@ end
    	         _ENV.rz_error_cleanup_task = nil
 	        end
 	    end
-	
+	end
+
 	Module.RunFunctions = {} do
 		Module.RunFunctions.Translator = function(Window, Translation)
 			local MakeTab = Window.MakeTab
