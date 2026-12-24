@@ -1869,6 +1869,9 @@ end)()
 			if Anything or self.attackPlayers then
 				ProcessHits(Characters, self.Equipped, Distance)
 			end
+			if Anything or self.attackMobs then
+				ProcessHits(workspace.ChristmasGiftBoxes.ChristmasGiftBox, self.Equipped, Distance)
+			end
 			if SeasEvents then
 				ProcessSeaEventsHits(Distance, self.Equipped)
 			end
