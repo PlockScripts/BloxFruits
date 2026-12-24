@@ -801,7 +801,7 @@ end
  		   end
 
     		task.spawn(function()
-   		     while task.wait(Settings.SmoothMode and 0.25 or 0) do
+   		     while task.wait(0) do
    		         local Success, ErrorMessage = pcall(function()
   		              if _ENV.teleporting then
            		         _ENV.OnFarm = true
